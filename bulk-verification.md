@@ -18,7 +18,7 @@ POST https://api.bounceban.com/v1/verify/bulk
 Content-Type: application/json
 ```
 
-Recommended max: **500,000 emails per task** (contact support for more). A dynamic soft limit applies to concurrent verifying emails per account.
+Recommended max: **500,000 emails per task** (contact support for more). A dynamic soft limit applies to concurrent verifying emails per account. An account can have up to **200 active bulk tasks** by default; creating more returns `429`.
 
 ### Body parameters
 
@@ -57,6 +57,13 @@ Content-Type: multipart/form-data
 ```
 
 Max file size **25 MB**. The file may contain multiple columns; one column is used for emails. All original columns are preserved in exports.
+
+Credits:
+
+- On upload, BounceBan only checks that your credits (and the API key's quota) cover the emails found in the file.
+- Credits are charged after the file is imported, for the valid unique emails in it, as a whole.
+- If credits or the key's quota are not enough at that point, the whole task is canceled and deleted without charging: no `bulk.task_finished` event is sent, the account gets an email, and the task ID returns `400` from then on.
+- Right after a task is canceled for insufficient credits, new uploads may be rejected with `403` for a few minutes.
 
 ### Form parameters
 
@@ -210,7 +217,7 @@ curl -X POST "https://api.bounceban.com/v1/verify/bulk/emails" \
 }
 ```
 
-`result` is `ok` on success, `err` if the task hasn't finished yet.
+`result` is `ok` on success, or `error` (with a `msg`) if the task has not started verifying yet (still importing or queued).
 
 For a stopped task, emails that got no result are returned with `"status": "canceled"` (not verified, not charged).
 
@@ -240,6 +247,8 @@ Works even while the task is still running (omit `state` to get everything verif
 2. Read `items` and `cursor` from the response.
 3. If `cursor` is non-null, request again with `cursor=<value>`.
 4. Stop when `cursor` is null.
+
+`result` is `ok` on success, or `error` (with a `msg`) if the task has not started verifying yet, if `state` is set and the task has not finished yet, or if the `cursor` is no longer valid for this task (start again without a `cursor`).
 
 ### Example
 
@@ -279,7 +288,11 @@ POST https://api.bounceban.com/v1/verify/bulk/export
 Content-Type: application/json
 ```
 
-Returns a public download link that **expires after 4 hours** (you can request a new one anytime within the 90-day retention window). Only works after the task has **finished**. Link generation may take time: ~30 s for 100k emails, ~2 min for 400k. If the link isn't ready, wait a few seconds and retry - max **15 requests per export per 15 minutes**.
+Returns a public download link that **expires 24 hours** after it is generated. Sending the same request again returns a new link to the same file, at no charge, anytime within the 90-day retention window. Only works after the task has **finished**; otherwise `result` is `error`.
+
+File generation may take time: ~30 s for 100k emails, ~2 min for 400k. The first request waits up to 30 seconds for the file; later requests for the same export wait about 5 seconds. **If the file is not ready, the response is still HTTP `200` with `result: ok`, but it has a `msg` and no `download_url`.** Check for `download_url` rather than `result`, wait a few seconds and send the same request again - max **15 requests per export per 15 minutes**.
+
+In the CSV, the Verification time column is in **UTC**, formatted as `YYYY-MM-DD HH:MM:SS`.
 
 ### Body parameters
 
@@ -315,8 +328,20 @@ curl -X POST "https://api.bounceban.com/v1/verify/bulk/export" \
 ```json
 {
   "result": "ok",
-  "download_url": "https://bounceban.s3.us-west-2.amazonaws.com/export/bulk/laHkQ.csv?..."
+  "download_url": "https://bounceban.s3.us-west-2.amazonaws.com/export/bulk/9864045598016702504.csv?X-Amz-Algorithm=AWS4-HMAC-SHA256&...&X-Amz-Expires=86400&..."
 }
+```
+
+File still being generated:
+
+```json
+{ "result": "ok", "msg": "The export is not ready, please try again later." }
+```
+
+Task not finished:
+
+```json
+{ "result": "error", "status": "verifying", "msg": "The bulk email verification task has not finished yet, please try again later." }
 ```
 
 ---
@@ -412,6 +437,8 @@ curl -X POST "https://api.bounceban.com/v1/verify/bulk/destroy" \
 { "result": "ok" }
 ```
 
+`result` is `error` (with a `msg`) if the task has not finished yet. Wait until it finishes, or stop it first with `POST /v1/verify/bulk/stop`.
+
 ---
 
 ## Error responses (all bulk endpoints)
@@ -421,5 +448,5 @@ curl -X POST "https://api.bounceban.com/v1/verify/bulk/destroy" \
 | `400` | Invalid parameter. |
 | `401` | API key missing or invalid, IP address not whitelisted, or account blocked - see `msg`. A disabled or expired key also returns `401`, with `error` set to `api_key_disabled` or `api_key_expired`; an account whose email has not been verified gets `error: account_not_activated`. |
 | `403` | Insufficient credits (`credits_required`, `credits_remaining` in body), or the API key reached its daily or monthly quota (`error: api_key_quota_exceeded`, plus `quota_period` and `quota_resets_at`). A task that needs more than what is left is rejected as a whole. |
-| `429` | Rate limited. |
+| `429` | Rate limited, or the account already has the maximum number of active bulk tasks (200 by default). |
 | `500` | Unexpected error. |

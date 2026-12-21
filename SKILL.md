@@ -92,9 +92,9 @@ curl -s -X POST "https://api.bounceban.com/v1/verify/bulk/stop" \
 ## Critical rules (violating these wastes the user's credits)
 
 1. **Never resubmit an email while its status is `verifying` or `queue`** - every submit to `/v1/verify/single` costs 1 credit. Poll `/v1/verify/single/status` instead (free).
-2. Waterfall endpoint HTTP `408` = timeout, not failure: retry the **same** request; retries within 30 minutes are free.
+2. Waterfall endpoint HTTP `408` = timeout, not failure: verification keeps running in the background and is charged once a result is produced (`unknown` is not charged). Retry the **same** request - retries within 30 minutes are free - or fetch the result with the returned `id` via `/v1/verify/single/status` (free). The `timeout` parameter accepts 15-300 seconds (default 80); give your HTTP client a slightly larger timeout.
 3. Polling cap: max 10 polls per verification `id` per 5 minutes; after 5 minutes without a result, start a new verification instead.
-4. Bulk export links expire after 4 hours; results are retained for 90 days.
+4. Bulk export links expire after 24 hours; results are retained for 90 days.
 5. `POST /v1/verify/bulk/destroy` is irreversible - confirm with the user first.
 6. To abort a running bulk task, use `POST /v1/verify/bulk/stop` (confirm with the user first). Credits for every email without a result are refunded when the task finishes. A stopped task reports `stopped: true` and `not_verified_count` in status and the `bulk.task_finished` webhook, and `POST /v1/verify/bulk/emails` returns its unverified emails with `status: canceled` (not charged) - report them as not verified, not as failures.
 7. For `/v1/verify/bulk/file`, the `file` field must be the LAST field in the multipart form.
@@ -107,6 +107,6 @@ curl -s -X POST "https://api.bounceban.com/v1/verify/bulk/stop" \
 | 400 | Invalid parameter | Fix the request; body may include details. |
 | 401 | Bad/missing API key, IP not whitelisted, or account blocked (see `msg`); `error` may be `api_key_disabled`, `api_key_expired` or `account_not_activated` | Check `$BOUNCEBAN_API_KEY` (no Bearer prefix) and relay `msg`; for a disabled/expired key or unverified account, tell the user to fix it at https://bounceban.com/app/api/settings. Do not retry automatically. |
 | 403 | Insufficient credits, or `error: api_key_quota_exceeded` (key's daily/monthly quota) | Credits: report `credits_required` vs `credits_remaining`; buy at https://bounceban.com/pricing. Quota: report `quota_period` and `quota_resets_at`; do not retry before then. |
-| 408 | Waterfall timeout | Retry same request (free within 30 min). |
-| 429 | Rate limited | Back off and retry with delay. |
+| 408 | Waterfall timeout | Retry same request (free within 30 min), or fetch the result by `id` from `/v1/verify/single/status`. |
+| 429 | Rate limited, or the account already has the maximum number of active bulk tasks (200 by default) | Back off and retry with delay. |
 | 500 | Server error | Retry once, then report. |

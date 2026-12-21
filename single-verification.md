@@ -25,7 +25,7 @@ GET https://api-waterfall.bounceban.com/v1/verify/single
 | `email` | string | Yes | The email to verify. |
 | `mode` | string | No | `regular` (default) or `deepverify`. |
 | `url` | string | No | Webhook URL to receive the result via HTTP POST. Event header: `event-type: single.email_verification_finished`. |
-| `timeout` | integer | No | Timeout in seconds, 30-300, default 80. Must not exceed your own service's timeout limit. |
+| `timeout` | integer | No | Timeout in seconds, 15-300, default 80. Must not exceed your own service's timeout limit; give your own HTTP client a slightly larger timeout (e.g. `timeout` + 2 s). |
 | `disable_catchall_verify` | string | No | `0` (default) or `1`. When `1`, only basic SMTP verification runs; catch-all/SEG-protected emails return `result: "unknown"`, `score: -1`, cost 0 credits. |
 
 ### Example request
@@ -67,7 +67,7 @@ curl "https://api-waterfall.bounceban.com/v1/verify/single?email=dev@bounceban.c
 }
 ```
 
-On `408`: retry the same request - retries within 30 minutes are free. Or use the returned `id` with the [status endpoint](#get-single-verification-result-poll) (free, results kept for 90 days) - verification keeps running in the background after the timeout.
+On `408`: verification keeps running in the background and is charged as usual once a result is produced (`unknown` is not charged). Retry the same request - retries within 30 minutes are free - or use the returned `id` with the [status endpoint](#get-single-verification-result-poll) (free, results kept for 90 days).
 
 Tutorials: [Clay](https://support.bounceban.com/article/how-to-use-bounceban-with-clay) | [n8n](https://support.bounceban.com/article/how-to-use-the-n8n-node)
 
