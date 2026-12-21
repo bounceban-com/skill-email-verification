@@ -55,7 +55,7 @@ Error responses are JSON with a human-readable `msg`. Some also include `error`,
 | `401` | `account_not_activated` | The account email has not been verified, including after changing the account email. Verify it, or resend the verification email, at https://bounceban.com/account/profile. |
 | `403` | - | Insufficient credits. See `credits_required` and `credits_remaining`. |
 | `403` | `api_key_quota_exceeded` | The API key reached its daily or monthly quota. See `quota_period` (`daily` or `monthly`) and `quota_resets_at` (ISO 8601, UTC); `credits_remaining` is what is left of the key's quota. |
-| `429` | - | Rate limited. Back off and retry. |
+| `429` | - | Rate limited, or the account already has the maximum number of active bulk tasks (see Limits below). Back off and retry. |
 
 Example `403` for a key over its quota:
 
@@ -136,6 +136,11 @@ Default per-account limits (check live values via `GET /v1/account`):
 | `/v1/account` | 5 per second |
 
 Request a higher limit: https://forms.gle/3De4UMZKpxPiPv5M8
+
+## Limits
+
+- **Active bulk tasks:** up to **200** per account by default (importing, queued, verifying or stopping). Creating another one with `/v1/verify/bulk` or `/v1/verify/bulk/file` returns `429` until some finish. Contact us for a higher limit.
+- **Tasks verifying at the same time** are also limited. Extra tasks are queued and start automatically - do not resubmit them.
 
 ## Data retention
 

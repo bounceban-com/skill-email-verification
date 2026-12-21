@@ -4,9 +4,14 @@ Receive verification results in real time via HTTP POST instead of polling. Set 
 
 ## Delivery behavior
 
-- Payloads are JSON, sent via HTTP POST.
-- Every event includes an `event-type` header for routing.
-- On delivery failure, the system retries up to **2 more times** within a short interval.
+- Payloads are JSON, sent via HTTP POST to your URL exactly as given. Query parameters are kept, so you can add your own token to the URL to check that a request comes from BounceBan.
+- Requests are **not signed**, and custom headers are not supported.
+- Every request has these headers: `Content-Type: application/json`, `User-Agent: BounceBan/Webhook, https://bounceban.com`, and `Event-Type` (the event type, see below).
+- Only HTTP **`200`** counts as delivered. Any other status (including `201` and `204`), no response within **15 seconds**, or a connection error counts as a failure.
+- Retries: a failed event is sent again 2-6 seconds later. If that also fails, it is queued and sent up to 2 more times, usually within about 5 minutes. At most **4 attempts** in total; after that the event is dropped.
+- No retries when your URL returns `404` or its domain does not resolve. For the per-email `url` of a bulk task, the remaining per-email events of that task may also stop being sent.
+- An event can arrive more than once (for example when your server takes longer than 15 seconds to answer) - handle duplicates.
+- Missed events: fetch results with `GET /v1/verify/single/status` (single) or `GET /v1/verify/bulk/status` and `GET /v1/verify/bulk/dump` (bulk).
 - For high volume, make sure your webhook server can handle the traffic. Tunneling tools like ngrok often fail under load; for testing try https://typedwebhook.tools/ instead (not affiliated).
 
 ## Event types
